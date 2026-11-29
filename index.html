@@ -106,6 +106,8 @@ ul.log li.warn{color:var(--warn)}
 #cam-preview{display:none;width:100%;margin-top:10px;border-radius:10px;border:1px solid var(--line);background:#000}
 #cam-preview.on{display:block}
 #hand-status{margin:8px 0 0}
+.fx{display:flex;align-items:center;gap:10px;font-size:13px;color:var(--body);margin-bottom:8px;cursor:pointer}
+.fx input{accent-color:var(--accent);width:16px;height:16px;margin:0}
 </style>
 </head>
 <body>
@@ -157,6 +159,15 @@ ul.log li.warn{color:var(--warn)}
     </div>
 
     <div class="sec">
+      <h2>Visual effects</h2>
+      <label class="fx"><input type="checkbox" id="fx-nebula"> Nebula background</label>
+      <label class="fx"><input type="checkbox" id="fx-belt"> Asteroid belt</label>
+      <label class="fx"><input type="checkbox" id="fx-stars"> Starfield</label>
+      <label class="fx"><input type="checkbox" id="fx-glow"> Sun glow</label>
+      <label class="fx"><input type="checkbox" id="fx-atmo"> Planet atmosphere</label>
+    </div>
+
+    <div class="sec">
       <h2>Speed</h2>
       <div class="row"><span>Slower</span><span id="speed-val">1.0x</span><span>Faster</span></div>
       <input type="range" id="speed" min="0.5" max="3" step="0.5" value="1">
@@ -202,7 +213,9 @@ ul.log li.warn{color:var(--warn)}
   // ---------- Renderer and scene ----------
   const canvas = $('scene'), stage = $('stage');
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
-  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+  const IS_MOBILE = window.matchMedia('(max-width: 760px)').matches || window.matchMedia('(pointer: coarse)').matches;
+  let lastLinks = 0;
+  renderer.setPixelRatio(Math.min(devicePixelRatio, IS_MOBILE ? 1.25 : 2));
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0x03060f);
   const camera = new THREE.PerspectiveCamera(50, 1, 0.5, 4000);
@@ -217,7 +230,8 @@ ul.log li.warn{color:var(--warn)}
   }
   const starGeo = new THREE.BufferGeometry();
   starGeo.setAttribute('position', new THREE.Float32BufferAttribute(sp, 3));
-  scene.add(new THREE.Points(starGeo, new THREE.PointsMaterial({ color: 0xffffff, size: 1.2, sizeAttenuation: false, transparent: true, opacity: 0.6 })));
+  const starsMesh = new THREE.Points(starGeo, new THREE.PointsMaterial({ color: 0xffffff, size: 1.2, sizeAttenuation: false, transparent: true, opacity: 0.6 }));
+  scene.add(starsMesh);
 
   // Animated nebula: a large inverted sphere with GLSL noise, drawn behind everything
   const nebula = new THREE.Mesh(
@@ -256,6 +270,7 @@ ul.log li.warn{color:var(--warn)}
     })
   );
   scene.add(nebula);
+  nebula.visible = !IS_MOBILE;
 
   // Sun with a soft halo
   // Sun with a textured surface (granules and sunspots) and a soft halo
@@ -345,7 +360,9 @@ ul.log li.warn{color:var(--warn)}
         }`,
       transparent: true, blending: THREE.AdditiveBlending, depthWrite: false
     });
-    mesh.add(new THREE.Mesh(new THREE.SphereGeometry(size * 1.12, 32, 24), mat));
+    const glow = new THREE.Mesh(new THREE.SphereGeometry(size * 1.12, 32, 24), mat);
+    mesh.add(glow);
+    mesh.userData.glow = glow;
   }
 
   const labelBox = $('labels');
@@ -685,7 +702,7 @@ ul.log li.warn{color:var(--warn)}
   packet.add(packetGlow);
 
   // Asteroid belt between Mars and Jupiter (real range 2.2 to 3.2 AU), each rock on its own Kepler orbit
-  const BELT_COUNT = 1400;
+  const BELT_COUNT = IS_MOBILE ? 500 : 1400;
   const belt = new THREE.InstancedMesh(
     new THREE.IcosahedronGeometry(0.28, 0),
     new THREE.MeshPhongMaterial({ color: 0x8a8178, flatShading: true, shininess: 4 }),
@@ -869,7 +886,10 @@ ul.log li.warn{color:var(--warn)}
     moonNode.position.set(Math.cos(simClock * 1.5) * 3.2, 0, Math.sin(simClock * 1.5) * 3.2);
 
     if (focusIdx >= 0) goal.target.copy(nodes[focusIdx].pos);
-    linkList = computeLinks();
+    if (now - lastLinks > (IS_MOBILE ? 150 : 0)) {
+      linkList = computeLinks();
+      lastLinks = now;
+    }
     step(dt);
 
     const path = tx ? tx.path : (shortest(+$('from').value, +$('to').value) || []);
@@ -895,7 +915,7 @@ ul.log li.warn{color:var(--warn)}
 
     nebula.material.uniforms.uTime.value = now / 1000;
     sunMesh.rotation.y += dt * 0.05;
-    updateBelt(dt);
+    if (belt.visible) updateBelt(dt);
     updatePulses(dt);
     updateCamera();
     renderer.render(scene, camera);
@@ -1079,6 +1099,22 @@ ul.log li.warn{color:var(--warn)}
     }
   }
   handBtn.addEventListener('click', toggleHands);
+
+  // Visual effects settings: low-power defaults on mobile, everything on for desktop
+  function applyFx() {
+    nebula.visible = $('fx-nebula').checked;
+    belt.visible = $('fx-belt').checked;
+    starsMesh.visible = $('fx-stars').checked;
+    halo.visible = $('fx-glow').checked;
+    for (const n of nodes.slice(0, PLANET_COUNT)) if (n.mesh.userData.glow) n.mesh.userData.glow.visible = $('fx-atmo').checked;
+  }
+  $('fx-nebula').checked = !IS_MOBILE;
+  $('fx-belt').checked = true;
+  $('fx-stars').checked = true;
+  $('fx-glow').checked = true;
+  $('fx-atmo').checked = !IS_MOBILE;
+  ['fx-nebula', 'fx-belt', 'fx-stars', 'fx-glow', 'fx-atmo'].forEach(id => $(id).addEventListener('change', applyFx));
+  applyFx();
 
   setStatus(READY);
   log('System ready. Six planets in orbit around the Sun.', 'ok');
