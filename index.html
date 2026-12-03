@@ -158,7 +158,7 @@ ul.log li.warn{color:var(--warn)}
         <b>Two hands</b> spread apart to zoom in, bring together to zoom out<br>
         <b>Open palm</b> move to pan<br>
         <b>Fist</b> move to rotate<br>
-        <b>Point</b> hold still to select<br>
+        <b>Index finger up</b> hold to zoom in<br>
         <b>Peace sign</b> send message<br>
         <b>Thumbs up</b> return to overview
       </div>
@@ -972,7 +972,7 @@ ul.log li.warn{color:var(--warn)}
 
   // ---------- Hand tracking (MediaPipe Hands, up to two hands) ----------
   // Two hands: spread apart = zoom in, bring together = zoom out (other gestures paused)
-  // One hand: open palm = pan | fist = rotate | point = select | peace = send | thumbs up = overview
+  // One hand: open palm = pan | fist = rotate | index finger up = zoom in | peace = send | thumbs up = overview
   const handBtn = $('hand-toggle'), handStatus = $('hand-status'), preview = $('cam-preview'), handDot = $('hand-dot');
   const pctx = preview.getContext('2d');
   const video = document.createElement('video');
@@ -980,7 +980,7 @@ ul.log li.warn{color:var(--warn)}
   video.muted = true;
   let handsModel = null, handsOn = false, busy = false;
   let prev = null, rotPrev = null, spanPrev = null;
-  let lastPick = 0, lastSend = 0, lastOverview = 0, lastGesture = '', lastMode = '';
+  let lastSend = 0, lastOverview = 0, lastGesture = '', lastMode = '';
 
   function setMode(text) {
     if (text === lastMode) return;
@@ -1038,14 +1038,14 @@ ul.log li.warn{color:var(--warn)}
       for (const p of lm) { pctx.beginPath(); pctx.arc((1 - p.x) * preview.width, p.y * preview.height, 2.5, 0, Math.PI * 2); pctx.fill(); }
     }
 
-    // Two hands: distance between the palm centers drives zoom. Other gestures are paused.
+    // Two hands: distance between palm centers drives zoom. Other gestures are paused.
     if (hands.length >= 2) {
       handDot.classList.remove('on');
       prev = null; rotPrev = null; lastGesture = '';
       const a = hands[0][9], b = hands[1][9];
       const span = Math.hypot(a.x - b.x, a.y - b.y);
       if (spanPrev !== null && span > 0) {
-        const factor = spanPrev / span; // hands spreading (span grows) gives factor < 1, which zooms in
+        const factor = spanPrev / span; // spreading (span grows) gives factor < 1, which zooms in
         if (Math.abs(factor - 1) > 0.01) zoomBy(factor);
       }
       spanPrev = span;
@@ -1057,9 +1057,9 @@ ul.log li.warn{color:var(--warn)}
     spanPrev = null;
     const lm = hands[0];
     const g = classify(lm);
-    const tip = lm[8], palm = lm[9];
-    handDot.style.left = ((1 - tip.x) * stage.clientWidth) + 'px';
-    handDot.style.top = (tip.y * stage.clientHeight) + 'px';
+    const palm = lm[9];
+    handDot.style.left = ((1 - lm[8].x) * stage.clientWidth) + 'px';
+    handDot.style.top = (lm[8].y * stage.clientHeight) + 'px';
     handDot.classList.add('on');
     setMode('On · one hand detected');
 
@@ -1069,6 +1069,7 @@ ul.log li.warn{color:var(--warn)}
       if (g !== 'fist') rotPrev = null;
     }
 
+    // Open palm: pan by moving the hand
     if (g === 'palm') {
       if (prev) {
         const dx = palm.x - prev.x, dy = palm.y - prev.y;
@@ -1077,22 +1078,22 @@ ul.log li.warn{color:var(--warn)}
       prev = { x: palm.x, y: palm.y };
     }
 
+    // Fist: move the hand to orbit the camera
     if (g === 'fist') {
       if (rotPrev) rotateBy((palm.x - rotPrev.x) * stage.clientWidth * 2, (palm.y - rotPrev.y) * stage.clientHeight * 2);
       rotPrev = { x: palm.x, y: palm.y };
     }
 
-    if (g === 'point' && now - lastPick > 900) {
-      lastPick = now;
-      const r = canvas.getBoundingClientRect();
-      onCanvasClick({ clientX: r.left + (1 - tip.x) * r.width, clientY: r.top + tip.y * r.height });
-    }
+    // Index finger up: zoom in every frame while held
+    if (g === 'point') zoomBy(0.985);
 
+    // Peace sign: send the selected route
     if (g === 'peace' && now - lastSend > 2000 && !tx) {
       lastSend = now;
       send();
     }
 
+    // Thumbs up: return to overview
     if (g === 'thumbs' && now - lastOverview > 1500) {
       lastOverview = now;
       setView('overview');
