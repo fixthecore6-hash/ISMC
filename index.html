@@ -103,9 +103,12 @@ ul.log li.warn{color:var(--warn)}
 .card dd{margin:0;text-align:right;font-variant-numeric:tabular-nums}
 .hand-dot{position:absolute;width:18px;height:18px;margin:-9px 0 0 -9px;border-radius:50%;border:2px solid #7fc0ff;box-shadow:0 0 14px #7fc0ff;pointer-events:none;opacity:0;transition:opacity .2s}
 .hand-dot.on{opacity:1}
+.hand-dot.pinch{background:rgba(127,192,255,.5)}
 #cam-preview{display:none;width:100%;margin-top:10px;border-radius:10px;border:1px solid var(--line);background:#000}
 #cam-preview.on{display:block}
 #hand-status{margin:8px 0 0}
+.gesture-help{font-size:12px;color:var(--muted);line-height:1.7;margin-top:10px}
+.gesture-help b{color:var(--body);font-weight:600}
 .fx{display:flex;align-items:center;gap:10px;font-size:13px;color:var(--body);margin-bottom:8px;cursor:pointer}
 .fx input{accent-color:var(--accent);width:16px;height:16px;margin:0}
 </style>
@@ -152,6 +155,14 @@ ul.log li.warn{color:var(--warn)}
       <button class="btn block" id="hand-toggle">Enable hand control</button>
       <div class="stat" id="hand-status">Off · uses your webcam</div>
       <canvas id="cam-preview" width="240" height="180"></canvas>
+      <div class="gesture-help">
+        <b>Open palm</b> move to pan<br>
+        <b>Pinch</b> open or close to zoom<br>
+        <b>Fist</b> move left or right to rotate<br>
+        <b>Point</b> hold still to select<br>
+        <b>Peace sign</b> send message<br>
+        <b>Thumbs up</b> return to overview
+      </div>
       <div class="grid2" style="margin-top:12px">
         <button class="btn active" data-view="overview">Overview</button>
         <button class="btn" data-view="top">Top view</button>
@@ -207,7 +218,7 @@ ul.log li.warn{color:var(--warn)}
   }
 
   const $ = id => document.getElementById(id);
-  const RANGE = 80, MAX_RELAYS = 80, HOP_SECONDS = 1.4, YEAR_SECONDS = 30; // one Earth year = 30 s at 1x
+  const RANGE = 80, MAX_RELAYS = 80, HOP_SECONDS = 1.4, YEAR_SECONDS = 30;
   const READY = 'Ready. Choose a source and destination, then press Send.';
 
   // ---------- Renderer and scene ----------
@@ -233,7 +244,7 @@ ul.log li.warn{color:var(--warn)}
   const starsMesh = new THREE.Points(starGeo, new THREE.PointsMaterial({ color: 0xffffff, size: 1.2, sizeAttenuation: false, transparent: true, opacity: 0.6 }));
   scene.add(starsMesh);
 
-  // Animated nebula: a large inverted sphere with GLSL noise, drawn behind everything
+  // Animated nebula
   const nebula = new THREE.Mesh(
     new THREE.SphereGeometry(1900, 48, 32),
     new THREE.ShaderMaterial({
@@ -272,8 +283,7 @@ ul.log li.warn{color:var(--warn)}
   scene.add(nebula);
   nebula.visible = !IS_MOBILE;
 
-  // Sun with a soft halo
-  // Sun with a textured surface (granules and sunspots) and a soft halo
+  // Sun with a textured surface and a soft halo
   const sunTex = (() => {
     const c = document.createElement('canvas');
     c.width = 512; c.height = 256;
@@ -307,7 +317,7 @@ ul.log li.warn{color:var(--warn)}
   halo.scale.set(80, 80, 1);
   scene.add(halo);
 
-  // ---------- Planets (nodes 0–5) ----------
+  // ---------- Planets (nodes 0–7) ----------
   const PLANETS = [
     { name: 'Mercury', a: 22.6,  e: 0.2056, inc: 7.0,  T: 0.2408, size: 0.4,  color: 0x9c9689, M0: 0.3 },
     { name: 'Venus',   a: 32.9,  e: 0.0068, inc: 3.4,  T: 0.6152, size: 0.95, color: 0xd8c08a, M0: 2 },
@@ -318,7 +328,6 @@ ul.log li.warn{color:var(--warn)}
     { name: 'Uranus',  a: 235.2, e: 0.0457, inc: 0.77, T: 84.02,  size: 2.0,  color: 0x8fd3e0, M0: 0.8 },
     { name: 'Neptune', a: 308.6, e: 0.0113, inc: 1.77, T: 164.8,  size: 2.0,  color: 0x3f5fd0, M0: 4.4 }
   ];
-  // Procedural surface texture: base color plus random blotches (bands for gas giants)
   function planetTexture(hex, name) {
     const c = document.createElement('canvas');
     c.width = 512; c.height = 256;
@@ -342,7 +351,6 @@ ul.log li.warn{color:var(--warn)}
     return new THREE.CanvasTexture(c);
   }
 
-  // Shader-style atmosphere: a fresnel glow that brightens toward the planet's edge
   function addAtmosphere(mesh, size, color) {
     const mat = new THREE.ShaderMaterial({
       uniforms: { uColor: { value: new THREE.Color(color) } },
@@ -367,7 +375,6 @@ ul.log li.warn{color:var(--warn)}
 
   const labelBox = $('labels');
 
-  // Kepler's equations: real eccentricity and inclination. The Sun sits at one focus of each ellipse.
   function orbitPos(p, M) {
     let E = M;
     for (let k = 0; k < 8; k++) E -= (E - p.e * Math.sin(E) - M) / (1 - p.e * Math.cos(E));
@@ -409,7 +416,6 @@ ul.log li.warn{color:var(--warn)}
   const PLANET_COUNT = PLANETS.length;
   nodes.slice(0, PLANET_COUNT).forEach((n, i) => { n.mesh.userData.focusIdx = i; });
 
-  // Satellites orbit planets and join the mesh as nodes (indices after the planets)
   const SATS = [
     { planet: 2, dist: 5.5, speed: 1.4 }, { planet: 2, dist: 7, speed: 0.9 },
     { planet: 3, dist: 2.5, speed: 1.2 }, { planet: 4, dist: 6, speed: 0.7 },
@@ -459,7 +465,6 @@ ul.log li.warn{color:var(--warn)}
     L.attr.needsUpdate = true;
   }
 
-  // Line-of-sight: a link is blocked if the straight line passes through a sphere (Sun or planet)
   const SUN_CENTER = new THREE.Vector3(0, 0, 0), SUN_RADIUS = 16;
   const _ab = new THREE.Vector3(), _ap = new THREE.Vector3();
   function segmentHits(a, b, c, radius) {
@@ -471,7 +476,7 @@ ul.log li.warn{color:var(--warn)}
   function lineBlocked(i, j) {
     const a = nodes[i].pos, b = nodes[j].pos;
     if (segmentHits(a, b, SUN_CENTER, SUN_RADIUS + 0.6)) return true;
-    const ownA = nodes[i].host ?? i, ownB = nodes[j].host ?? j; // a satellite may touch its own planet
+    const ownA = nodes[i].host ?? i, ownB = nodes[j].host ?? j;
     for (let k = 0; k < PLANET_COUNT; k++) {
       if (k === ownA || k === ownB) continue;
       if (segmentHits(a, b, nodes[k].pos, PLANETS[k].size + 0.6)) return true;
@@ -479,7 +484,6 @@ ul.log li.warn{color:var(--warn)}
     return false;
   }
 
-  // Two online nodes link when they are within RANGE of each other and have a clear line between them
   let linkList = [];
   function computeLinks() {
     const out = [];
@@ -492,7 +496,6 @@ ul.log li.warn{color:var(--warn)}
     return out;
   }
 
-  // Shortest path by distance (Dijkstra) over current links
   function shortest(src, dst) {
     if (!nodes[src] || !nodes[src].online) return null;
     const n = nodes.length;
@@ -662,14 +665,12 @@ ul.log li.warn{color:var(--warn)}
     if (!drag) return;
     const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
     if (drag.rotate) {
-      // Right-drag or Shift-drag: orbit the camera around the current target
       goal.theta -= dx * 0.005;
       goal.phi = Math.min(Math.PI - 0.05, Math.max(0.05, goal.phi - dy * 0.005));
     } else {
-      // Left-drag: pan across space. Speed scales with zoom so it feels the same at any distance
       const k = goal.r * 0.0018;
-      const rx = Math.sin(goal.theta), rz = -Math.cos(goal.theta);   // camera right
-      const fx = -Math.cos(goal.theta), fz = -Math.sin(goal.theta);  // camera forward (flat)
+      const rx = Math.sin(goal.theta), rz = -Math.cos(goal.theta);
+      const fx = -Math.cos(goal.theta), fz = -Math.sin(goal.theta);
       goal.target.x += (-rx * dx + fx * dy) * k;
       goal.target.z += (-rz * dx + fz * dy) * k;
       focusIdx = -1;
@@ -691,7 +692,7 @@ ul.log li.warn{color:var(--warn)}
   }, { passive: false });
 
   // ---------- Transmission ----------
-  let tx = null;      // { path, seg, t, dst }
+  let tx = null;
   let followPacket = false;
   let speed = 1;
   const packet = new THREE.Mesh(new THREE.SphereGeometry(0.6, 16, 12), new THREE.MeshBasicMaterial({ color: 0xffc46b }));
@@ -701,7 +702,7 @@ ul.log li.warn{color:var(--warn)}
   packetGlow.scale.set(5, 5, 1);
   packet.add(packetGlow);
 
-  // Asteroid belt between Mars and Jupiter (real range 2.2 to 3.2 AU), each rock on its own Kepler orbit
+  // Asteroid belt
   const BELT_COUNT = IS_MOBILE ? 500 : 1400;
   const belt = new THREE.InstancedMesh(
     new THREE.IcosahedronGeometry(0.28, 0),
@@ -732,7 +733,6 @@ ul.log li.warn{color:var(--warn)}
     belt.instanceMatrix.needsUpdate = true;
   }
 
-  // Signal pulse: an expanding ring that shows a node receiving the packet
   const pulses = [];
   function pulseAt(pos) {
     const m = new THREE.Mesh(new THREE.RingGeometry(0.8, 1, 32), new THREE.MeshBasicMaterial({ color: 0x7fc0ff, transparent: true, opacity: 0.9, side: THREE.DoubleSide, depthWrite: false }));
@@ -755,8 +755,6 @@ ul.log li.warn{color:var(--warn)}
       }
     }
   }
-
-  const names = path => path.map(i => nodes[i].name).join(' → ');
 
   function setStatus(text, kind = '') {
     const s = $('status');
@@ -816,7 +814,6 @@ ul.log li.warn{color:var(--warn)}
   function step(dt) {
     if (!tx) return;
     const a = tx.path[tx.seg], b = tx.path[tx.seg + 1];
-    // If the next node went offline or drifted out of range, reroute from the current node
     if (!nodes[b].online || nodes[a].pos.distanceTo(nodes[b].pos) > RANGE || lineBlocked(a, b)) {
       const p = shortest(a, tx.dst);
       if (!p) return end(false, 'Link lost and no alternate route. Transmission stopped.');
@@ -870,7 +867,6 @@ ul.log li.warn{color:var(--warn)}
     simClock += dt * speed;
     $('clock').textContent = 'Year ' + (simClock / YEAR_SECONDS).toFixed(2);
 
-    // Planets orbit the Sun
     for (let i = 0; i < PLANET_COUNT; i++) {
       const n = nodes[i];
       n.M += dt * speed * (2 * Math.PI / (n.def.T * YEAR_SECONDS));
@@ -901,7 +897,7 @@ ul.log li.warn{color:var(--warn)}
     if (tx) packet.position.lerpVectors(nodes[tx.path[tx.seg]].pos, nodes[tx.path[tx.seg + 1]].pos, tx.t);
     if (tx && followPacket) {
       goal.target.copy(packet.position);
-      goal.theta += dt * 0.08; // slow cinematic orbit while following the packet
+      goal.theta += dt * 0.08;
     }
 
     const key = path.join(',');
@@ -927,8 +923,8 @@ ul.log li.warn{color:var(--warn)}
   const planetOptions = nodes.slice(0, PLANET_COUNT).map((n, i) => `<option value="${i}">${n.name}</option>`).join('');
   $('from').innerHTML = planetOptions;
   $('to').innerHTML = planetOptions;
-  $('from').value = '2'; // Earth
-  $('to').value = '3';   // Mars
+  $('from').value = '2';
+  $('to').value = '3';
 
   $('send').addEventListener('click', send);
   document.querySelectorAll('[data-view]').forEach(b => b.addEventListener('click', () => setView(b.dataset.view)));
@@ -971,19 +967,20 @@ ul.log li.warn{color:var(--warn)}
       }
     };
     tick();
-    // Camera spins around the Sun while booting, then swoops out to the overview
     const spin = setInterval(() => { goal.theta += 0.02; }, 16);
     setTimeout(() => clearInterval(spin), 3200);
   }
 
-  // ---------- Hand tracking camera control (MediaPipe Hands) ----------
-  // Open palm + move = pan  |  Pinch + move up/down = zoom  |  Point = select  |  Peace sign = send
+  // ---------- Hand tracking (MediaPipe Hands) ----------
+  // Open palm move = pan | Pinch apart/together = zoom in/out | Fist move = rotate
+  // Point, hold still = select | Peace = send | Thumbs up = overview
   const handBtn = $('hand-toggle'), handStatus = $('hand-status'), preview = $('cam-preview'), handDot = $('hand-dot');
   const pctx = preview.getContext('2d');
   const video = document.createElement('video');
   video.playsInline = true;
   video.muted = true;
-  let handsModel = null, handsOn = false, busy = false, prev = null, pinchY = null, lastPick = 0, lastSend = 0;
+  let handsModel = null, handsOn = false, busy = false;
+  let prev = null, rotPrev = null, pinchDist = null, lastPick = 0, lastSend = 0, lastOverview = 0, lastGesture = '';
 
   function panBy(dx, dy) {
     const k = goal.r * 0.0018;
@@ -996,60 +993,106 @@ ul.log li.warn{color:var(--warn)}
     $('card').classList.remove('show');
   }
   function zoomBy(f) { goal.r = Math.min(1000, Math.max(8, goal.r * f)); }
+  function rotateBy(dx, dy) {
+    goal.theta -= dx * 0.005;
+    goal.phi = Math.min(Math.PI - 0.05, Math.max(0.05, goal.phi - dy * 0.005));
+  }
 
-  // A finger counts as extended when its tip is above its middle joint
-  function classify(lm) {
-    const size = Math.hypot(lm[0].x - lm[9].x, lm[0].y - lm[9].y) || 1;
+  // Finger extension: a finger counts as up when its tip is above its middle joint
+  function fingersUp(lm) {
     const up = (tip, pip) => lm[tip].y < lm[pip].y;
-    const idx = up(8, 6), mid = up(12, 10), ring = up(16, 14), pky = up(20, 18);
-    if (Math.hypot(lm[4].x - lm[8].x, lm[4].y - lm[8].y) < size * 0.35) return 'pinch';
-    if (idx && mid && ring && pky) return 'palm';
-    if (idx && mid && !ring && !pky) return 'peace';
-    if (idx && !mid && !ring && !pky) return 'point';
+    return { idx: up(8, 6), mid: up(12, 10), ring: up(16, 14), pky: up(20, 18), thumb: lm[4].x < lm[3].x === lm[17].x < lm[0].x };
+  }
+
+  // Pinch distance normalized by hand size, so zoom feels the same at any distance from the camera
+  function handScale(lm) {
+    return Math.hypot(lm[0].x - lm[9].x, lm[0].y - lm[9].y) || 1;
+  }
+
+  function classify(lm) {
+    const f = fingersUp(lm);
+    const size = handScale(lm);
+    const pinchGap = Math.hypot(lm[4].x - lm[8].x, lm[4].y - lm[8].y) / size;
+    if (pinchGap < 0.3) return 'pinch';
+    if (f.idx && f.mid && f.ring && f.pky) return 'palm';
+    if (f.idx && f.mid && !f.ring && !f.pky) return 'peace';
+    if (f.idx && !f.mid && !f.ring && !f.pky) return 'point';
+    if (f.thumb && !f.idx && !f.mid && !f.ring && !f.pky) return 'thumbs';
     return 'fist';
   }
 
   function onHands(res) {
-    // Mirrored preview with the hand skeleton drawn on top
     pctx.save();
     pctx.translate(preview.width, 0);
     pctx.scale(-1, 1);
     pctx.drawImage(res.image, 0, 0, preview.width, preview.height);
     pctx.restore();
     const lm = res.multiHandLandmarks && res.multiHandLandmarks[0];
-    if (!lm) { handDot.classList.remove('on'); prev = null; pinchY = null; return; }
+    if (!lm) {
+      handDot.classList.remove('on', 'pinch');
+      prev = null; rotPrev = null; pinchDist = null;
+      return;
+    }
     pctx.fillStyle = '#7fc0ff';
     for (const p of lm) { pctx.beginPath(); pctx.arc((1 - p.x) * preview.width, p.y * preview.height, 2.5, 0, Math.PI * 2); pctx.fill(); }
 
     const g = classify(lm);
     const tip = lm[8], palm = lm[9];
+    const now = performance.now();
     handDot.style.left = ((1 - tip.x) * stage.clientWidth) + 'px';
     handDot.style.top = (tip.y * stage.clientHeight) + 'px';
     handDot.classList.add('on');
-    const now = performance.now();
+    handDot.classList.toggle('pinch', g === 'pinch');
 
-    if (g === 'palm' && prev) {
-      const dx = palm.x - prev.x, dy = palm.y - prev.y;
-      if (Math.abs(dx) + Math.abs(dy) > 0.002) panBy(-dx * stage.clientWidth * 2, dy * stage.clientHeight * 2);
-    }
-    prev = g === 'palm' ? { x: palm.x, y: palm.y } : null;
+    if (g !== lastGesture) { lastGesture = g; if (g !== 'palm' && g !== 'pinch') prev = null; }
 
-    if (g === 'pinch') {
-      if (pinchY !== null) {
-        const dy = palm.y - pinchY;
-        if (Math.abs(dy) > 0.004) zoomBy(Math.exp(dy * 4));
+    // Open palm: pan the view by moving the hand
+    if (g === 'palm') {
+      if (prev) {
+        const dx = palm.x - prev.x, dy = palm.y - prev.y;
+        if (Math.abs(dx) + Math.abs(dy) > 0.002) panBy(-dx * stage.clientWidth * 2, dy * stage.clientHeight * 2);
       }
-      pinchY = palm.y;
-    } else pinchY = null;
+      prev = { x: palm.x, y: palm.y };
+    }
 
+    // Pinch: spreading thumb and index apart zooms in, bringing them together zooms out
+    if (g === 'pinch') {
+      const d = Math.hypot(lm[4].x - lm[8].x, lm[4].y - lm[8].y) / handScale(lm);
+      if (pinchDist !== null) {
+        const ratio = d / pinchDist;
+        if (Math.abs(ratio - 1) > 0.02) zoomBy(1 / ratio);
+      }
+      pinchDist = d;
+    } else {
+      pinchDist = null;
+    }
+
+    // Fist: move the hand sideways or up and down to orbit the camera
+    if (g === 'fist') {
+      if (rotPrev) rotateBy((palm.x - rotPrev.x) * stage.clientWidth * 2, (palm.y - rotPrev.y) * stage.clientHeight * 2);
+      rotPrev = { x: palm.x, y: palm.y };
+    } else {
+      rotPrev = null;
+    }
+
+    // Point and hold still: select the body under the fingertip
     if (g === 'point' && now - lastPick > 900) {
       lastPick = now;
       const r = canvas.getBoundingClientRect();
       onCanvasClick({ clientX: r.left + (1 - tip.x) * r.width, clientY: r.top + tip.y * r.height });
     }
+
+    // Peace sign: send the selected route
     if (g === 'peace' && now - lastSend > 2000 && !tx) {
       lastSend = now;
       send();
+    }
+
+    // Thumbs up: return to overview
+    if (g === 'thumbs' && now - lastOverview > 1500) {
+      lastOverview = now;
+      setView('overview');
+      setStatus('Overview restored by gesture.', 'ok');
     }
   }
 
@@ -1069,8 +1112,9 @@ ul.log li.warn{color:var(--warn)}
     handBtn.textContent = 'Enable hand control';
     handBtn.classList.remove('active');
     preview.classList.remove('on');
-    handDot.classList.remove('on');
+    handDot.classList.remove('on', 'pinch');
     handStatus.textContent = 'Off · uses your webcam';
+    prev = null; rotPrev = null; pinchDist = null;
   }
 
   async function toggleHands() {
@@ -1100,7 +1144,6 @@ ul.log li.warn{color:var(--warn)}
   }
   handBtn.addEventListener('click', toggleHands);
 
-  // Visual effects settings: low-power defaults on mobile, everything on for desktop
   function applyFx() {
     nebula.visible = $('fx-nebula').checked;
     belt.visible = $('fx-belt').checked;
